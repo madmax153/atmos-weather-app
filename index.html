@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#07111f" />
+    <title>Atmos — Live weather</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="topbar">
+        <a class="brand" href="#" aria-label="Atmos home">
+          <span class="brand-mark"><span></span><span></span><span></span></span>
+          <span>atmos</span>
+        </a>
+        <div class="topbar-actions">
+          <span class="live-pill"><i></i> Live updates</span>
+          <button class="icon-button" id="refresh-button" aria-label="Refresh weather" title="Refresh weather">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8.1 8.1 0 0 0-14.8-3.8L3 10m0 0V5m0 5h5M4 13a8.1 8.1 0 0 0 14.8 3.8L21 14m0 0v5m0-5h-5"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <section class="location-row">
+        <div>
+          <p class="eyebrow">Your atmosphere</p>
+          <h1>Good morning, <span id="greeting-name">explorer</span>.</h1>
+        </div>
+        <div class="location-picker">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10.2c0 5.2-8 11.3-8 11.3S4 15.4 4 10.2a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.7"/></svg>
+          <div class="location-search-wrap">
+            <input id="location-search" placeholder="Search city, town, or region" aria-label="Search for a precise location" autocomplete="off" aria-expanded="false" aria-controls="location-suggestions" />
+            <div class="location-suggestions" id="location-suggestions" role="listbox" aria-label="Location suggestions"></div>
+          </div>
+          <button id="search-location-button" class="search-location-button" type="button">Search</button>
+          <button id="locate-button" class="locate-button" type="button">Use my location</button>
+        </div>
+      </section>
+
+      <section class="hero-card weather-card" id="hero-card">
+        <div class="sky-layer"><div class="sun-glow"></div><div class="cloud cloud-a"></div><div class="cloud cloud-b"></div><div class="rain-layer"></div></div>
+        <div class="hero-content">
+          <div class="hero-heading">
+            <div>
+              <p class="hero-location" id="hero-location">New York, US</p>
+              <p class="updated" id="updated">Updating now</p>
+            </div>
+            <span class="weather-symbol" id="hero-symbol" aria-hidden="true">☀</span>
+          </div>
+          <div class="temperature-wrap">
+            <span id="current-temp">--</span><sup>°C</sup>
+            <span class="temperature-alt" id="current-temp-alt">--°F</span>
+          </div>
+          <p class="condition" id="condition">Loading your forecast...</p>
+          <div class="hero-stats">
+            <div><span>Feels like</span><strong id="feels-like">--°C / --°F</strong></div>
+            <div><span>High / Low</span><strong><span id="high-temp">--°C / --°F</span> <em>/</em> <span id="low-temp">--°C / --°F</span></strong></div>
+            <div><span>Wind</span><strong id="wind">-- km/h</strong></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="insight-row">
+        <div class="section-label"><span class="dot"></span><span>Today's guidance</span><span class="line"></span></div>
+        <div class="insight-copy">
+          <p class="insight" id="insight">Your personal forecast is on its way.</p>
+          <div class="suggestion-list" id="suggestion-list" aria-live="polite"></div>
+        </div>
+      </section>
+
+      <section class="hourly-section">
+        <div class="section-heading"><h2>Hourly forecast</h2><span class="unit-toggle">°C <span>/</span> °F</span></div>
+        <div class="hourly-list" id="hourly-list" aria-live="polite"></div>
+      </section>
+
+      <section class="bottom-grid">
+        <div class="daily-card panel">
+          <div class="section-heading"><h2>7-day outlook</h2><span class="muted">Daily</span></div>
+          <div class="daily-list" id="daily-list" aria-live="polite"></div>
+        </div>
+        <div class="details-card panel">
+          <div class="section-heading"><h2>Atmospheric details</h2><span class="muted">Now</span></div>
+          <div class="detail-grid">
+            <div class="detail-item"><span class="detail-icon">💧</span><div><small>Humidity</small><strong id="humidity">--%</strong></div></div>
+            <div class="detail-item"><span class="detail-icon">◒</span><div><small>UV index</small><strong id="uv">--</strong></div></div>
+            <div class="detail-item"><span class="detail-icon">◎</span><div><small>Visibility</small><strong id="visibility">-- km</strong></div></div>
+            <div class="detail-item"><span class="detail-icon">☼</span><div><small>Sunset</small><strong id="sunset">--:--</strong></div></div>
+            <div class="detail-item"><span class="detail-icon">◉</span><div><small>Air quality</small><strong id="aqi">--</strong></div></div>
+          </div>
+          <div class="comfort"><div><span>Comfort level</span><strong id="comfort-label">Calculating</strong></div><div class="comfort-track"><span id="comfort-bar"></span></div></div>
+          <div class="sun-cycle" aria-label="Sunrise and sunset timeline">
+            <div class="sun-cycle-head"><span>Daylight path</span><strong id="daylight-status">Calculating</strong></div>
+            <div class="sun-arc">
+              <svg viewBox="0 0 360 112" aria-hidden="true">
+                <path class="arc-track" d="M 24 94 Q 180 -18 336 94"></path>
+                <path class="arc-progress" id="arc-progress" d="M 24 94 Q 180 -18 336 94"></path>
+              </svg>
+              <span class="orbit-sun" id="orbit-sun" aria-hidden="true">☼</span>
+              <span class="weather-particles" id="weather-particles" aria-hidden="true"></span>
+            </div>
+            <div class="sun-times">
+              <div><span class="sun-time-icon">↑</span><small>Sunrise</small><strong id="sunrise">--</strong><em id="sunrise-24">--</em></div>
+              <div><span class="sun-time-icon">↓</span><small>Sunset</small><strong id="sunset-cycle">--</strong><em id="sunset-24">--</em></div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <footer><span>Forecasts powered by Open-Meteo</span><span id="coordinates">—</span></footer>
+    </main>
+    <div class="toast" id="toast" role="status"></div>
+    <script src="app.js"></script>
+  </body>
+</html>

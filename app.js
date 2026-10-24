@@ -1,0 +1,206 @@
+const places = {
+  "new-york": { name: "New York, US", lat: 40.7128, lon: -74.006 },
+  london: { name: "London, UK", lat: 51.5072, lon: -0.1276 },
+  tokyo: { name: "Tokyo, Japan", lat: 35.6762, lon: 139.6503 },
+  sydney: { name: "Sydney, Australia", lat: -33.8688, lon: 151.2093 },
+  reykjavik: { name: "Reykjavík, Iceland", lat: 64.1466, lon: -21.9426 }
+};
+let data; let activePlace = places["new-york"];
+let airData;
+let suggestionTimer;
+let suggestionResults = [];
+const $ = (id) => document.getElementById(id);
+const weatherCodes = {
+  0: ["Clear skies", "☀", "clear"], 1: ["Mostly clear", "◐", "clear"], 2: ["Partly cloudy", "◒", "cloud"], 3: ["Overcast", "☁", "cloud"],
+  45: ["Misty", "〰", "cloud"], 48: ["Freezing mist", "〰", "cloud"], 51: ["Light drizzle", "☂", "rain"], 53: ["Drizzle", "☂", "rain"], 55: ["Heavy drizzle", "☂", "rain"],
+  61: ["Light rain", "☂", "rain"], 63: ["Rain", "☂", "rain"], 65: ["Heavy rain", "☂", "rain"], 71: ["Light snow", "❄", "snow"], 73: ["Snow", "❄", "snow"], 75: ["Heavy snow", "❄", "snow"],
+  80: ["Rain showers", "☂", "rain"], 81: ["Rain showers", "☂", "rain"], 82: ["Heavy showers", "☂", "rain"], 95: ["Thunderstorms", "ϟ", "rain"], 96: ["Thunderstorms", "ϟ", "rain"], 99: ["Thunderstorms", "ϟ", "rain"]
+};
+function codeInfo(code) { return weatherCodes[code] || ["Changing skies", "◌", "cloud"]; }
+function celsius(c) { return Math.round(c); }
+function fahrenheit(c) { return Math.round((c * 9) / 5 + 32); }
+function tempPair(c) { return `${celsius(c)}°C / ${fahrenheit(c)}°F`; }
+function time(value, options = {}) { return new Date(value).toLocaleTimeString([], { hour: "numeric", minute: options.minute ? "2-digit" : undefined, hour12: true }); }
+function day(value, index) { return index === 0 ? "Today" : new Date(value).toLocaleDateString([], { weekday: "short" }); }
+function setText(id, value) { $(id).textContent = value; }
+async function loadWeather(place) {
+  document.body.classList.add("loading");
+  try {
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${place.lat}&longitude=${place.lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m&hourly=temperature_2m,weather_code,precipitation_probability,uv_index,visibility&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset&timezone=auto&forecast_days=7`;
+    const airUrl = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${place.lat}&longitude=${place.lon}&current=us_aqi,european_aqi,pm2_5,pm10,ozone,nitrogen_dioxide&timezone=auto`;
+    const [response, airResponse] = await Promise.all([fetch(url), fetch(airUrl)]);
+    if (!response.ok) throw new Error("Forecast unavailable");
+    data = await response.json(); airData = airResponse.ok ? await airResponse.json() : null; activePlace = place;
+    render(place);
+  } catch (error) {
+    showToast("Could not load forecast. Try again in a moment.");
+  } finally { document.body.classList.remove("loading"); }
+}
+function render(place) {
+  const current = data.current, info = codeInfo(current.weather_code);
+  const temperatureClass = current.temperature_2m >= 30 ? "is-hot" : current.temperature_2m <= 8 ? "is-cold" : "is-mild";
+  document.body.classList.remove("is-rain", "is-cloud", "is-snow", "is-clear", "is-hot", "is-cold", "is-mild");
+  document.body.classList.add(`is-${info[2]}`, temperatureClass);
+  updateGreeting(data.timezone);
+  setText("hero-location", place.name); setText("current-temp", celsius(current.temperature_2m)); setText("current-temp-alt", `${fahrenheit(current.temperature_2m)}°F`); setText("feels-like", tempPair(current.apparent_temperature));
+  setText("condition", info[0]); setText("hero-symbol", info[1]); setText("high-temp", tempPair(data.daily.temperature_2m_max[0])); setText("low-temp", tempPair(data.daily.temperature_2m_min[0]));
+  setText("wind", `${Math.round(current.wind_speed_10m)} km/h`); setText("humidity", `${current.relative_humidity_2m}%`); setText("uv", data.hourly.uv_index[0].toFixed(1)); setText("visibility", `${Math.round(data.hourly.visibility[0] / 1000)} km`);
+  const aqi = airData?.current?.us_aqi;
+  setText("aqi", aqi == null ? "Unavailable" : `${Math.round(aqi)} · ${aqiLabel(aqi)}`);
+  setText("sunset", time(data.daily.sunset[0], { minute: true })); setText("updated", `Updated ${time(new Date(), { minute: true })}`); setText("coordinates", `${place.lat.toFixed(2)}° ${place.lat > 0 ? "N" : "S"}  ·  ${Math.abs(place.lon).toFixed(2)}° ${place.lon > 0 ? "E" : "W"}`);
+  renderSunCycle(data.timezone, data.daily.sunrise[0], data.daily.sunset[0], info[2]);
+  const comfort = Math.max(22, Math.min(96, 100 - Math.abs(current.apparent_temperature - 20) * 2 - current.relative_humidity / 7));
+  $("comfort-bar").style.width = `${comfort}%`; setText("comfort-label", comfort > 72 ? "Very comfortable" : comfort > 48 ? "Moderate" : "A little brisk");
+  renderGuidance(current, info, Math.max(...data.hourly.precipitation_probability.slice(0, 8)), aqi);
+  renderHourly(); renderDaily();
+}
+function clockParts(timeValue, timezone) {
+  const clock = timeValue.split("T")[1] || timeValue;
+  const [hour, minute, second = "0"] = clock.split(":").map(Number);
+  return hour * 60 + minute + second / 60;
+}
+function localMinutes(timezone) {
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: timezone, hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(new Date());
+  return Number(parts.find((part) => part.type === "hour").value) * 60 + Number(parts.find((part) => part.type === "minute").value);
+}
+function displayClock(value, hour12) {
+  const clock = value.split("T")[1] || value;
+  const [rawHour, minute] = clock.split(":").map(Number);
+  const hour = hour12 ? (rawHour % 12 || 12) : String(rawHour).padStart(2, "0");
+  return hour12 ? `${hour}:${String(minute).padStart(2, "0")} ${rawHour >= 12 ? "PM" : "AM"}` : `${hour}:${String(minute).padStart(2, "0")}`;
+}
+function renderSunCycle(timezone, sunrise, sunset, condition) {
+  const sunriseMinutes = clockParts(`${sunrise}:00`, timezone);
+  const sunsetMinutes = clockParts(`${sunset}:00`, timezone);
+  const now = localMinutes(timezone);
+  const progress = Math.max(0, Math.min(1, (now - sunriseMinutes) / (sunsetMinutes - sunriseMinutes)));
+  const angle = Math.PI - Math.PI * progress;
+  const x = 180 + 156 * Math.cos(angle);
+  const y = 94 - 112 * Math.sin(angle);
+  $("orbit-sun").style.left = `${(x / 360) * 100}%`;
+  $("orbit-sun").style.top = `${(y / 112) * 100}%`;
+  $("arc-progress").style.strokeDashoffset = `${245 * (1 - progress)}`;
+  const isDay = now >= sunriseMinutes && now <= sunsetMinutes;
+  setText("daylight-status", isDay ? "Daylight now" : "Night sky");
+  setText("sunrise", displayClock(sunrise, true)); setText("sunset-cycle", displayClock(sunset, true));
+  setText("sunrise-24", displayClock(sunrise, false)); setText("sunset-24", displayClock(sunset, false));
+  const particles = $("weather-particles");
+  particles.className = `weather-particles particles-${condition}`;
+  particles.innerHTML = condition === "rain" ? "········" : condition === "snow" ? "✦ · ✧ · ✦" : condition === "cloud" ? "•••" : "";
+}
+function aqiLabel(value) { return value <= 50 ? "Good" : value <= 100 ? "Moderate" : value <= 150 ? "Sensitive groups" : value <= 200 ? "Unhealthy" : "Very unhealthy"; }
+function updateGreeting(timezone) {
+  const hour = Number(new Intl.DateTimeFormat("en-US", { hour: "numeric", hour12: false, timeZone: timezone || undefined }).format(new Date()));
+  setText("greeting-name", "explorer");
+  document.querySelector(".location-row h1").firstChild.textContent = hour < 12 ? "Good morning, " : hour < 18 ? "Good afternoon, " : "Good evening, ";
+}
+function renderGuidance(current, info, rainChance, aqi) {
+  const suggestions = [];
+  if (info[2] === "rain") suggestions.push(["☂", "Carry an umbrella"]);
+  if (info[2] === "snow") suggestions.push(["❄", "Dress in warm layers"]);
+  if (current.wind_speed_10m >= 25) suggestions.push(["≋", "It will be windy"]);
+  if (current.temperature_2m >= 27) suggestions.push(["☀", "Use sunscreen and stay hydrated"]);
+  if (current.temperature_2m <= 8) suggestions.push(["♨", "Keep warm outdoors"]);
+  if (rainChance >= 60) suggestions.push(["!", "Avoid long outdoor plans"]);
+  if (aqi != null && aqi > 100) suggestions.push(["◉", "Limit time outside"]);
+  if (!suggestions.length) suggestions.push(["✦", "A comfortable day to be outside"]);
+  const headline = info[2] === "rain" ? "Rain is likely today." : info[2] === "snow" ? "Snowy conditions are expected." : current.wind_speed_10m >= 25 ? "Windy conditions are moving in." : current.temperature_2m >= 27 ? "It's a bright, warm day ahead." : "Conditions look pleasant today.";
+  setText("insight", headline);
+  $("suggestion-list").innerHTML = suggestions.map(([icon, text]) => `<span class="suggestion"><b>${icon}</b>${text}</span>`).join("");
+}
+function renderHourly() {
+  const start = data.hourly.time.findIndex((t) => new Date(t) >= new Date());
+  $("hourly-list").innerHTML = data.hourly.time.slice(start, start + 8).map((t, i) => {
+    const info = codeInfo(data.hourly.weather_code[start + i]);
+    return `<div class="hour-item ${i === 0 ? "current" : ""}"><span class="hour-time">${i === 0 ? "Now" : time(t).replace(":00", "")}</span><span class="hour-icon">${info[1]}</span><span class="hour-temp">${tempPair(data.hourly.temperature_2m[start + i])}</span></div>`;
+  }).join("");
+}
+function renderDaily() {
+  $("daily-list").innerHTML = data.daily.time.map((t, i) => {
+    const info = codeInfo(data.daily.weather_code[i]);
+    return `<div class="daily-item"><span class="day">${day(t, i)}</span><span class="daily-icon">${info[1]}</span><span class="temps">${tempPair(data.daily.temperature_2m_max[i])}<span>${tempPair(data.daily.temperature_2m_min[i])}</span></span></div>`;
+  }).join("");
+}
+function showToast(message) { const toast = $("toast"); toast.textContent = message; toast.classList.add("show"); setTimeout(() => toast.classList.remove("show"), 3500); }
+$("location-search").value = places["new-york"].name;
+function formatLocation(result) {
+  const locality = result.name || result.name?.trim() || "Unnamed location";
+  const area = [result.admin2, result.admin1].filter((value, index, values) => value && values.indexOf(value) === index);
+  const region = [...area, result.country_code || result.country].filter(Boolean).join(", ");
+  return { name: locality, label: region ? `${locality}, ${region}` : locality, lat: result.latitude, lon: result.longitude };
+}
+function renderLocationSuggestions(results) {
+  const suggestions = $("location-suggestions");
+  suggestionResults = results.map(formatLocation);
+  if (!suggestionResults.length) {
+    suggestions.innerHTML = '<div class="location-suggestion-loading">No places found. Try a nearby town or district.</div>';
+  } else {
+    suggestions.innerHTML = suggestionResults.map((place, index) => `<button class="location-suggestion" type="button" role="option" data-index="${index}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10.2c0 5.2-8 11.3-8 11.3S4 15.4 4 10.2a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.7"/></svg><span><strong>${place.name}</strong><small>${place.label.replace(`${place.name}, `, "")} · ${place.lat.toFixed(3)}°, ${place.lon.toFixed(3)}°</small></span></button>`).join("");
+  }
+  suggestions.classList.add("is-open"); $("location-search").setAttribute("aria-expanded", "true");
+}
+async function fetchLocationSuggestions(query) {
+  const suggestions = $("location-suggestions");
+  if (query.length < 2) {
+    suggestions.classList.remove("is-open"); $("location-search").setAttribute("aria-expanded", "false"); return;
+  }
+  suggestions.innerHTML = '<div class="location-suggestion-loading">Finding precise places…</div>';
+  suggestions.classList.add("is-open");
+  try {
+    const response = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=10&language=en&format=json`);
+    const result = await response.json();
+    if ($("location-search").value.trim() === query) renderLocationSuggestions(result.results || []);
+  } catch (error) {
+    suggestions.innerHTML = '<div class="location-suggestion-loading">Search is temporarily unavailable.</div>';
+  }
+}
+function selectLocation(place) {
+  $("location-search").value = place.label;
+  $("location-suggestions").classList.remove("is-open");
+  $("location-search").setAttribute("aria-expanded", "false");
+  loadWeather(place);
+}
+async function searchLocation() {
+  const query = $("location-search").value.trim();
+  if (query.length < 2) return showToast("Enter a city or place name first.");
+  document.body.classList.add("loading");
+  try {
+    const response = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=10&language=en&format=json`);
+    const result = await response.json();
+    if (!result.results?.length) throw new Error("Location not found");
+    selectLocation(formatLocation(result.results[0]));
+  } catch (error) { showToast("Location not found. Try a nearby city or region."); }
+  finally { document.body.classList.remove("loading"); }
+}
+$("location-search").addEventListener("input", () => {
+  clearTimeout(suggestionTimer);
+  suggestionTimer = setTimeout(() => fetchLocationSuggestions($("location-search").value.trim()), 300);
+});
+$("location-suggestions").addEventListener("click", (event) => {
+  const button = event.target.closest(".location-suggestion[data-index]");
+  if (button) selectLocation(suggestionResults[Number(button.dataset.index)]);
+});
+$("search-location-button").addEventListener("click", searchLocation);
+$("location-search").addEventListener("keydown", (event) => { if (event.key === "Enter") searchLocation(); });
+$("location-search").addEventListener("keydown", (event) => {
+  if (event.key === "Escape") { $("location-suggestions").classList.remove("is-open"); $("location-search").setAttribute("aria-expanded", "false"); }
+});
+$("locate-button").addEventListener("click", () => {
+  if (!navigator.geolocation) return showToast("Location services are not supported here.");
+  navigator.geolocation.getCurrentPosition(async ({ coords }) => {
+    const place = { name: "Your precise location", label: `${coords.latitude.toFixed(4)}, ${coords.longitude.toFixed(4)}`, lat: coords.latitude, lon: coords.longitude };
+    $("hero-location").textContent = "Your location"; await loadWeather(place);
+    $("location-search").value = place.label;
+  }, () => showToast("We couldn't access your location. Check browser permissions."));
+});
+document.addEventListener("click", (event) => {
+  if (!$("location-search").contains(event.target) && !$("location-suggestions").contains(event.target)) {
+    $("location-suggestions").classList.remove("is-open"); $("location-search").setAttribute("aria-expanded", "false");
+  }
+});
+$("refresh-button").addEventListener("click", () => loadWeather(activePlace));
+loadWeather(activePlace);
+setInterval(() => {
+  updateGreeting(data?.timezone);
+  if (data) renderSunCycle(data.timezone, data.daily.sunrise[0], data.daily.sunset[0], codeInfo(data.current.weather_code)[2]);
+}, 60000);
