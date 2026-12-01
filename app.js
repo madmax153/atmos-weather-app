@@ -84,22 +84,59 @@ function renderSunCycle(timezone, sunrise, sunset, condition, isToday) {
   const sunriseMinutes = clockParts(`${sunrise}:00`, timezone);
   const sunsetMinutes = clockParts(`${sunset}:00`, timezone);
   const now = localMinutes(timezone);
-  const progress = isToday ? Math.max(0, Math.min(1, (now - sunriseMinutes) / (sunsetMinutes - sunriseMinutes))) : 0.5;
-  const angle = Math.PI - Math.PI * progress;
-  const x = 180 + 156 * Math.cos(angle);
-  const y = 94 - 112 * Math.sin(angle);
-  $("orbit-sun").style.left = `${(x / 360) * 100}%`;
-  $("orbit-sun").style.top = `${(y / 112) * 100}%`;
-  $("arc-progress").style.strokeDashoffset = `${245 * (1 - progress)}`;
-  const isDay = now >= sunriseMinutes && now <= sunsetMinutes;
-  setText("daylight-status", isToday ? (isDay ? "Daylight now" : "Night sky") : "Daylight preview");
+  const isDay = now >= sunriseMinutes && now < sunsetMinutes;
+  const daylightDuration = sunsetMinutes - sunriseMinutes;
+  let progress = 0.5;
+  if (isToday && daylightDuration > 0) {
+    if (isDay) {
+      progress = (now - sunriseMinutes) / daylightDuration;
+    } else {
+      const nightDuration = 1440 - daylightDuration;
+      const elapsedNight = now >= sunsetMinutes ? now - sunsetMinutes : now + 1440 - sunsetMinutes;
+      progress = 1 - elapsedNight / nightDuration;
+    }
+  }
+  progress = Math.max(0, Math.min(1, progress));
+  const x = 24 + 312 * progress;
+  const y = 94 - 224 * progress * (1 - progress);
+  const celestial = $("orbit-sun");
+  celestial.style.left = `${(x / 360) * 100}%`;
+  celestial.style.top = `${(y / 112) * 100}%`;
+  const phase = moonPhase(sunrise.split("T")[0]);
+  const showingMoon = isToday && !isDay;
+  celestial.textContent = showingMoon ? phase.symbol : "☼";
+  celestial.classList.toggle("orbit-moon", showingMoon);
+  celestial.setAttribute("aria-label", showingMoon ? phase.label : "Sun");
+  $("arc-progress").style.strokeDashoffset = `${isDay ? 245 * (1 - progress) : 245}`;
+  setText("daylight-status", !isToday ? "Daylight preview" : isDay ? "Daylight now" : `Night · ${phase.label}`);
   setText("sunrise", displayClock(sunrise, true)); setText("sunset-cycle", displayClock(sunset, true));
   setText("sunrise-24", displayClock(sunrise, false)); setText("sunset-24", displayClock(sunset, false));
   const particles = $("weather-particles");
   particles.className = `weather-particles particles-${condition}`;
   particles.innerHTML = condition === "rain" ? "········" : condition === "snow" ? "✦ · ✧ · ✦" : condition === "cloud" ? "•••" : "";
 }
-function aqiLabel(value) { return value <= 50 ? "Good" : value <= 100 ? "Moderate" : value <= 150 ? "Sensitive groups" : value <= 200 ? "Unhealthy" : "Very unhealthy"; }
+function moonPhase(date) {
+  const synodicMonth = 29.530588853;
+  const knownNewMoon = Date.UTC(2000, 0, 6, 18, 14);
+  const daysSinceNewMoon = (Date.parse(`${date}T12:00:00Z`) - knownNewMoon) / 86400000;
+  const phase = ((daysSinceNewMoon % synodicMonth) + synodicMonth) % synodicMonth / synodicMonth;
+  const symbols = ["🌑", "🌒", "🌓", "🌔", "🌕", "🌖", "🌗", "🌘"];
+  const labels = ["New moon", "Waxing crescent", "First quarter", "Waxing gibbous", "Full moon", "Waning gibbous", "Last quarter", "Waning crescent"];
+  const index = Math.round(phase * 8) % 8;
+  return { symbol: symbols[index], label: labels[index] };
+}
+function aqiBand(value) {
+  if (value == null || !Number.isFinite(value)) return "unavailable";
+  if (value <= 50) return "good";
+  if (value <= 100) return "moderate";
+  if (value <= 150) return "sensitive";
+  if (value <= 200) return "unhealthy";
+  if (value <= 300) return "very-unhealthy";
+  return "hazardous";
+}
+function aqiLabel(value) {
+  return { good: "Good", moderate: "Moderate", sensitive: "Sensitive groups", unhealthy: "Unhealthy", "very-unhealthy": "Very unhealthy", hazardous: "Hazardous", unavailable: "Unavailable" }[aqiBand(value)];
+}
 function updateGreeting(timezone) {
   const hour = Number(new Intl.DateTimeFormat("en-US", { hour: "numeric", hour12: false, timeZone: timezone || undefined }).format(new Date()));
   setText("greeting-name", "explorer");
@@ -163,11 +200,14 @@ function renderGuidance(current, info, aqi, dayIndex) {
   setText("guidance-title", dayIndex === 0 ? "Today's guidance" : `${day(date, dayIndex)}'s guidance`);
   setText("insight", headline);
   setText("guidance-date", dayDate(date));
+  const aqiClass = `aqi-${aqiBand(aqi)}`;
+  $("guidance-card").className = `guidance-card ${aqiClass}`;
   $("guidance-summary").innerHTML = `
     <div class="brief-stat"><span>Conditions</span><strong>${info[0]}</strong></div>
     <div class="brief-stat"><span>High / low</span><strong>${celsius(high)}°C / ${fahrenheit(high)}°F · ${celsius(low)}°C / ${fahrenheit(low)}°F</strong></div>
     <div class="brief-stat"><span>Rain chance</span><strong>${Math.round(rainChance)}%</strong></div>
-    <div class="brief-stat"><span>Peak wind</span><strong>${Math.round(wind)} km/h</strong></div>`;
+    <div class="brief-stat"><span>Peak wind</span><strong>${Math.round(wind)} km/h</strong></div>
+    <div class="brief-stat aqi-stat"><span>Current US AQI</span><strong>${aqi == null ? "Unavailable" : `${Math.round(aqi)} · ${aqiLabel(aqi)}`}</strong></div>`;
   $("suggestion-list").innerHTML = tips.map(({ icon, title, detail, tone }) =>
     `<article class="suggestion suggestion-${tone}"><span class="suggestion-icon">${icon}</span><div><h3>${title}</h3><p>${detail}</p></div></article>`
   ).join("");
@@ -197,6 +237,7 @@ function selectForecastDay(index) {
   renderHourly(index);
   renderGuidance(data.current, codeInfo(data.daily.weather_code[index]), airData?.current?.us_aqi, index);
   renderSunCycle(data.timezone, data.daily.sunrise[index], data.daily.sunset[index], codeInfo(data.daily.weather_code[index])[2], index === 0);
+  $("guidance-card").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 function showToast(message) { const toast = $("toast"); toast.textContent = message; toast.classList.add("show"); setTimeout(() => toast.classList.remove("show"), 3500); }
 $("location-search").value = places["new-york"].name;
@@ -295,5 +336,5 @@ loadWeather(activePlace);
 requestDeviceLocation();
 setInterval(() => {
   updateGreeting(data?.timezone);
-  if (data) renderSunCycle(data.timezone, data.daily.sunrise[0], data.daily.sunset[0], codeInfo(data.current.weather_code)[2]);
+  if (data) renderSunCycle(data.timezone, data.daily.sunrise[selectedDayIndex], data.daily.sunset[selectedDayIndex], codeInfo(data.daily.weather_code[selectedDayIndex])[2], selectedDayIndex === 0);
 }, 60000);
