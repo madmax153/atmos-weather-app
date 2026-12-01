@@ -26,7 +26,7 @@ function setText(id, value) { $(id).textContent = value; }
 async function loadWeather(place) {
   document.body.classList.add("loading");
   try {
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${place.lat}&longitude=${place.lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m&hourly=temperature_2m,weather_code,precipitation_probability,uv_index,visibility&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset&timezone=auto&forecast_days=7`;
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${place.lat}&longitude=${place.lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m&hourly=temperature_2m,weather_code,precipitation_probability,uv_index,visibility&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_probability_max,precipitation_sum,snowfall_sum,wind_speed_10m_max,uv_index_max&timezone=auto&forecast_days=7`;
     const airUrl = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${place.lat}&longitude=${place.lon}&current=us_aqi,european_aqi,pm2_5,pm10,ozone,nitrogen_dioxide&timezone=auto`;
     const [response, airResponse] = await Promise.all([fetch(url), fetch(airUrl)]);
     if (!response.ok) throw new Error("Forecast unavailable");
@@ -51,7 +51,7 @@ function render(place) {
   renderSunCycle(data.timezone, data.daily.sunrise[0], data.daily.sunset[0], info[2]);
   const comfort = Math.max(22, Math.min(96, 100 - Math.abs(current.apparent_temperature - 20) * 2 - current.relative_humidity / 7));
   $("comfort-bar").style.width = `${comfort}%`; setText("comfort-label", comfort > 72 ? "Very comfortable" : comfort > 48 ? "Moderate" : "A little brisk");
-  renderGuidance(current, info, Math.max(...data.hourly.precipitation_probability.slice(0, 8)), aqi);
+  renderGuidance(current, info, aqi);
   renderHourly(); renderDaily();
 }
 function clockParts(timeValue, timezone) {
@@ -94,19 +94,67 @@ function updateGreeting(timezone) {
   setText("greeting-name", "explorer");
   document.querySelector(".location-row h1").firstChild.textContent = hour < 12 ? "Good morning, " : hour < 18 ? "Good afternoon, " : "Good evening, ";
 }
-function renderGuidance(current, info, rainChance, aqi) {
-  const suggestions = [];
-  if (info[2] === "rain") suggestions.push(["☂", "Carry an umbrella"]);
-  if (info[2] === "snow") suggestions.push(["❄", "Dress in warm layers"]);
-  if (current.wind_speed_10m >= 25) suggestions.push(["≋", "It will be windy"]);
-  if (current.temperature_2m >= 27) suggestions.push(["☀", "Use sunscreen and stay hydrated"]);
-  if (current.temperature_2m <= 8) suggestions.push(["♨", "Keep warm outdoors"]);
-  if (rainChance >= 60) suggestions.push(["!", "Avoid long outdoor plans"]);
-  if (aqi != null && aqi > 100) suggestions.push(["◉", "Limit time outside"]);
-  if (!suggestions.length) suggestions.push(["✦", "A comfortable day to be outside"]);
-  const headline = info[2] === "rain" ? "Rain is likely today." : info[2] === "snow" ? "Snowy conditions are expected." : current.wind_speed_10m >= 25 ? "Windy conditions are moving in." : current.temperature_2m >= 27 ? "It's a bright, warm day ahead." : "Conditions look pleasant today.";
+function renderGuidance(current, info, aqi) {
+  const today = data.daily;
+  const high = today.temperature_2m_max[0], low = today.temperature_2m_min[0];
+  const rainChance = today.precipitation_probability_max?.[0] ?? Math.max(...data.hourly.precipitation_probability.slice(0, 24));
+  const rainTotal = today.precipitation_sum?.[0] ?? 0;
+  const snowTotal = today.snowfall_sum?.[0] ?? 0;
+  const wind = today.wind_speed_10m_max?.[0] ?? current.wind_speed_10m;
+  const uv = today.uv_index_max?.[0] ?? Math.max(...data.hourly.uv_index.slice(0, 24));
+  const tips = [];
+  const summary = [];
+  const addTip = (icon, title, detail, tone = "neutral") => tips.push({ icon, title, detail, tone });
+
+  if (rainChance >= 30 || rainTotal >= 1 || info[2] === "rain") {
+    summary.push(rainChance >= 60 ? `Rain is likely (${Math.round(rainChance)}% chance)` : `Showers possible (${Math.round(rainChance)}% chance)`);
+    addTip("☂", "Rain gear", rainChance >= 60 ? "Bring an umbrella or waterproof layer; allow extra time for wet roads." : "Keep a compact umbrella handy in case showers develop.", "rain");
+  } else {
+    summary.push("Mostly dry");
+  }
+  if (snowTotal >= 0.1 || info[2] === "snow") {
+    summary.push("Snow expected");
+    addTip("❄", "Snow & ice", "Wear warm layers and shoes with good grip; watch for slippery paths.", "cold");
+  }
+  if (wind >= 25) {
+    summary.push(`Breezy, gusts up to ${Math.round(wind)} km/h`);
+    addTip("≋", wind >= 40 ? "Strong winds" : "Windy periods", wind >= 40 ? "Secure loose outdoor items and take care near trees or exposed areas." : "A wind-resistant layer may make time outdoors more comfortable.", "wind");
+  }
+  if (high >= 30 || uv >= 3) {
+    summary.push(uv >= 6 ? `High UV (${uv.toFixed(1)})` : `UV ${uv.toFixed(1)}`);
+    addTip("☀", "Sun protection", uv >= 6 ? "Use SPF 30+ sunscreen, seek shade around midday, and reapply as directed." : "Consider sunscreen and sunglasses during extended time outdoors.", "sun");
+  }
+  if (high >= 35) addTip("♨", "Hot afternoon", "Drink water and avoid strenuous activity during the hottest hours.", "heat");
+  if (low <= 0) addTip("🧣", "Freezing temperatures", "Dress in warm layers; check for icy surfaces early and late in the day.", "cold");
+  else if (low <= 8 && high < 18) addTip("🧥", "Cool start", "Bring an extra layer for the cooler morning and evening.", "cold");
+  if (aqi != null && aqi > 100) {
+    const category = aqi > 200 ? "Very unhealthy air" : aqi > 150 ? "Unhealthy air" : "Sensitive groups";
+    summary.push(`${category} (AQI ${Math.round(aqi)})`);
+    addTip("◉", "Air quality", aqi > 150 ? "Reduce prolonged outdoor exertion; sensitive people should spend less time outside." : "People with asthma or other sensitivities may want to limit strenuous outdoor activity.", "air");
+  }
+  if ((data.hourly.visibility?.[0] ?? 10000) < 5000) addTip("◌", "Low visibility", "Take extra care while driving and allow more time for your trip.", "visibility");
+
+  if (!summary.length) summary.push(`${info[0]} through the day`);
+  if (!tips.length) addTip("✦", "Good conditions outdoors", "No major weather precautions are indicated. Check back if your plans are later in the day.", "good");
+
+  const headline = info[2] === "rain" || rainChance >= 60 ? "Plan for wet weather today." :
+    snowTotal >= 0.1 || info[2] === "snow" ? "Winter conditions need a little extra care." :
+    wind >= 40 ? "Strong winds may affect outdoor plans." :
+    high >= 35 ? "Take it easy during the hottest part of the day." :
+    aqi != null && aqi > 150 ? "Air quality may affect time outdoors." :
+    high >= 30 ? "A warm, bright day is ahead." :
+    "Here’s what to expect and how to prepare.";
+
   setText("insight", headline);
-  $("suggestion-list").innerHTML = suggestions.map(([icon, text]) => `<span class="suggestion"><b>${icon}</b>${text}</span>`).join("");
+  setText("guidance-date", new Intl.DateTimeFormat("en", { weekday: "long", month: "short", day: "numeric", timeZone: data.timezone }).format(new Date()));
+  $("guidance-summary").innerHTML = `
+    <div class="brief-stat"><span>Conditions</span><strong>${info[0]}</strong></div>
+    <div class="brief-stat"><span>High / low</span><strong>${celsius(high)}°C / ${fahrenheit(high)}°F · ${celsius(low)}°C / ${fahrenheit(low)}°F</strong></div>
+    <div class="brief-stat"><span>Rain chance</span><strong>${Math.round(rainChance)}%</strong></div>
+    <div class="brief-stat"><span>Peak wind</span><strong>${Math.round(wind)} km/h</strong></div>`;
+  $("suggestion-list").innerHTML = tips.map(({ icon, title, detail, tone }) =>
+    `<article class="suggestion suggestion-${tone}"><span class="suggestion-icon">${icon}</span><div><h3>${title}</h3><p>${detail}</p></div></article>`
+  ).join("");
 }
 function renderHourly() {
   const start = data.hourly.time.findIndex((t) => new Date(t) >= new Date());

@@ -64,12 +64,14 @@
         </div>
       </section>
 
-      <section class="insight-row">
-        <div class="section-label"><span class="dot"></span><span>Today's guidance</span><span class="line"></span></div>
-        <div class="insight-copy">
-          <p class="insight" id="insight">Your personal forecast is on its way.</p>
-          <div class="suggestion-list" id="suggestion-list" aria-live="polite"></div>
+      <section class="guidance-card" aria-labelledby="guidance-title">
+        <div class="guidance-heading">
+          <div class="section-label"><span class="dot"></span><span id="guidance-title">Today's guidance</span></div>
+          <span class="guidance-date" id="guidance-date">Today</span>
         </div>
+        <p class="insight" id="insight">Your personal forecast is on its way.</p>
+        <div class="guidance-summary" id="guidance-summary"></div>
+        <div class="suggestion-list" id="suggestion-list" aria-live="polite"></div>
       </section>
 
       <section class="hourly-section">
