@@ -50,16 +50,18 @@ async function loadWeather(place) {
 function render(place) {
   const current = data.current, info = codeInfo(current.weather_code);
   const temperatureClass = current.temperature_2m >= 30 ? "is-hot" : current.temperature_2m <= 8 ? "is-cold" : "is-mild";
-  document.body.classList.remove("is-rain", "is-cloud", "is-snow", "is-clear", "is-hot", "is-cold", "is-mild");
+  document.body.classList.remove("is-rain", "is-cloud", "is-snow", "is-clear", "is-hot", "is-cold", "is-mild", "is-day", "is-night");
   document.body.classList.add(`is-${info[2]}`, temperatureClass);
   updateGreeting(data.timezone);
+  renderCurrentSky();
   setText("hero-location", place.name); setText("current-temp", celsius(current.temperature_2m)); setText("current-temp-alt", `${fahrenheit(current.temperature_2m)}°F`); setText("feels-like", tempPair(current.apparent_temperature));
-  setText("condition", info[0]); setText("hero-symbol", info[1]); setText("high-temp", tempPair(data.daily.temperature_2m_max[0])); setText("low-temp", tempPair(data.daily.temperature_2m_min[0]));
+  setText("condition", info[0]); setText("high-temp", tempPair(data.daily.temperature_2m_max[0])); setText("low-temp", tempPair(data.daily.temperature_2m_min[0]));
   setText("wind", `${Math.round(current.wind_speed_10m)} km/h`); setText("humidity", `${current.relative_humidity_2m}%`); setText("uv", data.hourly.uv_index[0].toFixed(1)); setText("visibility", `${Math.round(data.hourly.visibility[0] / 1000)} km`);
   const aqi = airData?.current?.us_aqi;
   setText("aqi", aqi == null ? "Unavailable" : `${Math.round(aqi)} · ${aqiLabel(aqi)}`);
   setText("sunset", time(data.daily.sunset[0], { minute: true })); setText("updated", `Updated ${time(new Date(), { minute: true })}`); setText("coordinates", `${place.lat.toFixed(2)}° ${place.lat > 0 ? "N" : "S"}  ·  ${Math.abs(place.lon).toFixed(2)}° ${place.lon > 0 ? "E" : "W"}`);
-  renderSunCycle(data.timezone, data.daily.sunrise[selectedDayIndex], data.daily.sunset[selectedDayIndex], codeInfo(data.daily.weather_code[selectedDayIndex])[2], selectedDayIndex === 0);
+  const selectedSkyCode = selectedDayIndex === 0 ? current.weather_code : data.daily.weather_code[selectedDayIndex];
+  renderSunCycle(data.timezone, data.daily.sunrise[selectedDayIndex], data.daily.sunset[selectedDayIndex], codeInfo(selectedSkyCode)[2], selectedDayIndex === 0);
   const comfort = Math.max(22, Math.min(96, 100 - Math.abs(current.apparent_temperature - 20) * 2 - current.relative_humidity / 7));
   $("comfort-bar").style.width = `${comfort}%`; setText("comfort-label", comfort > 72 ? "Very comfortable" : comfort > 48 ? "Moderate" : "A little brisk");
   renderGuidance(current, info, aqi, selectedDayIndex);
@@ -79,6 +81,31 @@ function displayClock(value, hour12) {
   const [rawHour, minute] = clock.split(":").map(Number);
   const hour = hour12 ? (rawHour % 12 || 12) : String(rawHour).padStart(2, "0");
   return hour12 ? `${hour}:${String(minute).padStart(2, "0")} ${rawHour >= 12 ? "PM" : "AM"}` : `${hour}:${String(minute).padStart(2, "0")}`;
+}
+function weatherSymbol(code, isDay, date) {
+  const info = codeInfo(code);
+  if (info[2] === "clear") {
+    if (isDay) return code === 0 ? "☀" : "🌤";
+    return moonPhase(date).symbol;
+  }
+  if (info[2] === "cloud" && code === 2 && !isDay) return moonPhase(date).symbol;
+  return info[1];
+}
+function setWeatherSymbol(element, code, isDay, date) {
+  element.textContent = weatherSymbol(code, isDay, date);
+  element.classList.toggle("weather-moon-cloudy", !isDay && code === 2);
+}
+function renderCurrentSky() {
+  if (!data) return;
+  const date = data.daily.time[0];
+  const sunrise = clockParts(data.daily.sunrise[0], data.timezone);
+  const sunset = clockParts(data.daily.sunset[0], data.timezone);
+  const now = localMinutes(data.timezone);
+  const isDay = now >= sunrise && now < sunset;
+  const code = data.current.weather_code;
+  document.body.classList.toggle("is-day", isDay);
+  document.body.classList.toggle("is-night", !isDay);
+  setWeatherSymbol($("hero-symbol"), code, isDay, date);
 }
 function renderSunCycle(timezone, sunrise, sunset, condition, isToday) {
   const sunriseMinutes = clockParts(`${sunrise}:00`, timezone);
@@ -104,9 +131,11 @@ function renderSunCycle(timezone, sunrise, sunset, condition, isToday) {
   celestial.style.top = `${(y / 112) * 100}%`;
   const phase = moonPhase(sunrise.split("T")[0]);
   const showingMoon = isToday && !isDay;
-  celestial.textContent = showingMoon ? phase.symbol : "☼";
+  const selectedCode = selectedDayIndex === 0 ? data.current.weather_code : data.daily.weather_code[selectedDayIndex];
+  celestial.textContent = showingMoon ? weatherSymbol(selectedCode, false, sunrise.split("T")[0]) : "☼";
   celestial.classList.toggle("orbit-moon", showingMoon);
-  celestial.setAttribute("aria-label", showingMoon ? phase.label : "Sun");
+  celestial.classList.toggle("orbit-moon-cloudy", showingMoon && selectedCode === 2);
+  celestial.setAttribute("aria-label", showingMoon ? `${phase.label}${selectedCode === 2 ? ", partly cloudy" : ""}` : "Sun");
   $("arc-progress").style.strokeDashoffset = `${isDay ? 245 * (1 - progress) : 245}`;
   setText("daylight-status", !isToday ? "Daylight preview" : isDay ? "Daylight now" : `Night · ${phase.label}`);
   setText("sunrise", displayClock(sunrise, true)); setText("sunset-cycle", displayClock(sunset, true));
@@ -218,10 +247,14 @@ function renderHourly(dayIndex) {
   const currentHour = Math.floor(localMinutes(data.timezone) / 60);
   setText("hourly-title", `${dayIndex === 0 ? "Today's" : `${day(date, dayIndex)}'s`} hourly forecast`);
   $("hourly-list").innerHTML = indexes.map((index) => {
-    const info = codeInfo(data.hourly.weather_code[index]);
+    const code = data.hourly.weather_code[index];
     const hour = Number(data.hourly.time[index].split("T")[1].slice(0, 2));
+    const sunrise = clockParts(data.daily.sunrise[dayIndex], data.timezone);
+    const sunset = clockParts(data.daily.sunset[dayIndex], data.timezone);
+    const isDay = clockParts(data.hourly.time[index], data.timezone) >= sunrise && clockParts(data.hourly.time[index], data.timezone) < sunset;
     const isCurrent = dayIndex === 0 && hour === currentHour;
-    return `<div class="hour-item ${isCurrent ? "current" : ""}"><span class="hour-time">${isCurrent ? "Now" : hourLabel(data.hourly.time[index])}</span><span class="hour-icon">${info[1]}</span><span class="hour-temp">${tempPair(data.hourly.temperature_2m[index])}</span></div>`;
+    const icon = weatherSymbol(code, isDay, data.hourly.time[index].split("T")[0]);
+    return `<div class="hour-item ${isCurrent ? "current" : ""}"><span class="hour-time">${isCurrent ? "Now" : hourLabel(data.hourly.time[index])}</span><span class="hour-icon ${!isDay && code === 2 ? "weather-moon-cloudy" : ""}">${icon}</span><span class="hour-temp">${tempPair(data.hourly.temperature_2m[index])}</span></div>`;
   }).join("");
 }
 function renderDaily() {
@@ -236,7 +269,8 @@ function selectForecastDay(index) {
   renderDaily();
   renderHourly(index);
   renderGuidance(data.current, codeInfo(data.daily.weather_code[index]), airData?.current?.us_aqi, index);
-  renderSunCycle(data.timezone, data.daily.sunrise[index], data.daily.sunset[index], codeInfo(data.daily.weather_code[index])[2], index === 0);
+  const selectedSkyCode = index === 0 ? data.current.weather_code : data.daily.weather_code[index];
+  renderSunCycle(data.timezone, data.daily.sunrise[index], data.daily.sunset[index], codeInfo(selectedSkyCode)[2], index === 0);
   $("guidance-card").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 function showToast(message) { const toast = $("toast"); toast.textContent = message; toast.classList.add("show"); setTimeout(() => toast.classList.remove("show"), 3500); }
@@ -336,5 +370,9 @@ loadWeather(activePlace);
 requestDeviceLocation();
 setInterval(() => {
   updateGreeting(data?.timezone);
-  if (data) renderSunCycle(data.timezone, data.daily.sunrise[selectedDayIndex], data.daily.sunset[selectedDayIndex], codeInfo(data.daily.weather_code[selectedDayIndex])[2], selectedDayIndex === 0);
+  if (data) {
+    renderCurrentSky();
+    const selectedSkyCode = selectedDayIndex === 0 ? data.current.weather_code : data.daily.weather_code[selectedDayIndex];
+    renderSunCycle(data.timezone, data.daily.sunrise[selectedDayIndex], data.daily.sunset[selectedDayIndex], codeInfo(selectedSkyCode)[2], selectedDayIndex === 0);
+  }
 }, 60000);

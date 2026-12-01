@@ -62,3 +62,22 @@ body.is-hot { background-image: radial-gradient(circle at 13% 8%, rgba(167, 84, 
 .guidance-card.aqi-hazardous .aqi-stat { border-color: rgba(193,111,135,.5); }
 .orbit-moon { color: #e2ebff; background: rgba(178,199,237,.18); filter: drop-shadow(0 0 9px rgba(192,210,255,.82)); }
 @media (max-width: 720px) { .guidance-summary { grid-template-columns: repeat(2, minmax(0,1fr)); } }
+.sun-glow, .moon-glow, .star-layer { transition: opacity .8s ease; }
+.sun-glow { opacity: 0; }
+.moon-glow { position: absolute; top: -105px; right: 7%; width: 250px; height: 250px; border-radius: 50%; background: rgba(157,190,236,.18); filter: blur(40px); opacity: 0; }
+.star-layer { position: absolute; inset: 12% 8% auto auto; width: 34%; height: 48%; opacity: 0; background-image: radial-gradient(1px 1px at 14% 30%, rgba(233,243,255,.9) 50%, transparent 100%), radial-gradient(1px 1px at 55% 18%, rgba(233,243,255,.75) 50%, transparent 100%), radial-gradient(1.5px 1.5px at 78% 58%, rgba(233,243,255,.8) 50%, transparent 100%), radial-gradient(1px 1px at 36% 72%, rgba(233,243,255,.65) 50%, transparent 100%), radial-gradient(1px 1px at 89% 12%, rgba(233,243,255,.75) 50%, transparent 100%); animation: star-twinkle 4s ease-in-out infinite alternate; }
+body.is-day.is-clear .sun-glow { opacity: .62; }
+body.is-day.is-cloud .sun-glow { opacity: .12; }
+body.is-day.is-rain .sun-glow, body.is-day.is-snow .sun-glow { opacity: .035; }
+body.is-night .sun-glow { opacity: 0 !important; }
+body.is-night.is-clear .moon-glow, body.is-night.is-cloud .moon-glow { opacity: .38; }
+body.is-night.is-rain .moon-glow, body.is-night.is-snow .moon-glow { opacity: .08; }
+body.is-night.is-clear .star-layer { opacity: .8; }
+body.is-clear .cloud { opacity: 0 !important; }
+body.is-cloud .cloud { opacity: .72 !important; }
+body.is-rain .cloud, body.is-snow .cloud { opacity: .48 !important; }
+.weather-moon-cloudy { position: relative; }
+.weather-symbol.weather-moon-cloudy::after { position: absolute; right: -9px; bottom: -5px; color: #b8cadb; content: "☁"; font-size: 20px; text-shadow: 0 2px 6px rgba(5,15,28,.8); }
+.hour-icon.weather-moon-cloudy::after { right: -8px; bottom: -4px; font-size: 13px; }
+.orbit-moon-cloudy::after { position: absolute; right: -7px; bottom: -4px; color: #a9bdce; content: "☁"; font-size: 13px; text-shadow: 0 1px 4px rgba(5,15,28,.8); }
+@keyframes star-twinkle { from { opacity: .35; } to { opacity: .9; } }
